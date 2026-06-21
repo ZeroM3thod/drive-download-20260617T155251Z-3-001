@@ -22,6 +22,7 @@ export function ShoeTile({
     interactive,
     matchesFilter = true,
     gridHeight,
+    onOpenDetail,
 }) {
     const ref = useRef();
     const imageRef = useRef();
@@ -416,16 +417,17 @@ export function ShoeTile({
         e.stopPropagation();
         if (rigState.activeId === index) {
             rigState.activeId = null;
-        } else {
-            const isZoomedOut = rigState.zoom > CONFIG.zoomIn + 2;
-            rigState.target.set(-basePos.x, -basePos.y, 0);
-            if (isZoomedOut) {
-                rigState.activeId = index;
-                rigState.zoom = CONFIG.zoomIn;
-            } else {
-                rigState.activeId = index;
-            }
+            onOpenDetail?.(null);
+            return;
         }
+
+        const isZoomedOut = rigState.zoom > CONFIG.zoomIn + 2;
+        rigState.target.set(-basePos.x, -basePos.y, 0);
+        if (isZoomedOut) {
+            rigState.zoom = CONFIG.zoomIn;
+        }
+        rigState.activeId = index;
+        onOpenDetail?.(data);
     };
     const textY = -(imageDims.height / 2) - 0.25;
     const isActive = rigState.activeId === index;
