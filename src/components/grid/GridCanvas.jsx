@@ -5,7 +5,6 @@ import { EMPTY_COLORS, matchesFilter, calculateGridDimensions } from "./gridStat
 import { ShoeTile } from "./ShoeTile";
 
 // --- OPTIMIZED COMPONENT: GRID CANVAS ---
-// Renders a single set of items with Time-Sliced mounting
 export function GridCanvas({
     items,
     gridVisible,
@@ -14,16 +13,15 @@ export function GridCanvas({
     filter = "all",
     colorFilter = EMPTY_COLORS,
     onOpenDetail,
+    isDetailOpen, // ← NEW
 }) {
-    // Calculate filtered items and their new positions
     const { mappedItems, filteredGridDims } = useMemo(() => {
         const spacing = CONFIG.itemSize + CONFIG.gap;
         const filteredItems = items.filter((item) =>
             matchesFilter(item, filter, colorFilter)
         );
         const filteredCount = filteredItems.length;
-        const filteredDims =
-            calculateGridDimensions(filteredCount);
+        const filteredDims = calculateGridDimensions(filteredCount);
         const maxDelay = gridVisible
             ? CONFIG.enterStaggerDelay
             : CONFIG.exitStaggerDelay;
@@ -33,35 +31,19 @@ export function GridCanvas({
             let targetPos;
             if (matches) {
                 const col = filteredIdx % CONFIG.gridCols;
-                const row = Math.floor(
-                    filteredIdx / CONFIG.gridCols
-                );
+                const row = Math.floor(filteredIdx / CONFIG.gridCols);
                 targetPos = {
-                    x:
-                        col * spacing -
-                        filteredDims.width / 2 +
-                        spacing / 2,
-                    y:
-                        -(row * spacing) +
-                        filteredDims.height / 2 -
-                        spacing / 2,
+                    x: col * spacing - filteredDims.width / 2 + spacing / 2,
+                    y: -(row * spacing) + filteredDims.height / 2 - spacing / 2,
                 };
                 filteredIdx++;
             } else {
                 const col = i % CONFIG.gridCols;
                 const row = Math.floor(i / CONFIG.gridCols);
-                const originalDims = calculateGridDimensions(
-                    items.length
-                );
+                const originalDims = calculateGridDimensions(items.length);
                 targetPos = {
-                    x:
-                        col * spacing -
-                        originalDims.width / 2 +
-                        spacing / 2,
-                    y:
-                        -(row * spacing) +
-                        originalDims.height / 2 -
-                        spacing / 2,
+                    x: col * spacing - originalDims.width / 2 + spacing / 2,
+                    y: -(row * spacing) + originalDims.height / 2 - spacing / 2,
                 };
             }
             return {
@@ -72,31 +54,21 @@ export function GridCanvas({
                 matchesFilter: matches,
             };
         });
-        return {
-            mappedItems: mapped,
-            filteredGridDims: filteredDims,
-        };
+        return { mappedItems: mapped, filteredGridDims: filteredDims };
     }, [items, filter, colorFilter, gridVisible]);
-    // --- TIME-SLICED MOUNTING ---
-    // Start with 0 items rendered for entering grids.
-    // Every frame, add more items to prevent GPU texture upload spike.
-    // If EXITING, render everything immediately (no need to stagger out).
+
     const [mountedCount, setMountedCount] = useState(
         gridVisible ? 0 : items.length
     );
     useFrame(() => {
-        // 5 items per frame @ 60fps = ~12 frames (200ms) to load 60 items.
-        // Fast enough to be invisible, slow enough to fix the lag.
         if (mountedCount < mappedItems.length) {
-            setMountedCount((prev) =>
-                Math.min(prev + 5, mappedItems.length)
-            );
+            setMountedCount((prev) => Math.min(prev + 5, mappedItems.length));
         }
     });
+
     return (
         <>
             {mappedItems.map((item, i) => {
-                // Only render if within the mounted count
                 if (i > mountedCount) return null;
                 return (
                     <ShoeTile
@@ -110,6 +82,7 @@ export function GridCanvas({
                         matchesFilter={item.matchesFilter}
                         gridHeight={filteredGridDims.height}
                         onOpenDetail={onOpenDetail}
+                        isDetailOpen={isDetailOpen} // ← NEW
                     />
                 );
             })}

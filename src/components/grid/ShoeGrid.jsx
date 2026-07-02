@@ -1,15 +1,6 @@
 /**
- * ShoeGrid.jsx — updated to wire ProductDetail into the 3D grid.
- *
- * CHANGES vs original:
- *   1. Import ProductDetail
- *   2. Track `activeShoeData` state (the full shoe object)
- *   3. Pass onOpen callback down through GridCanvas → ShoeTile
- *   4. Render <ProductDetail> above the Canvas
- *   5. Hide the UnifiedControlBar while detail is open
- *      (so the Buy Now island doesn't conflict with the panel CTAs)
- *
- * Lines that are NEW or CHANGED are marked "// ← NEW" or "// ← CHANGED"
+ * ShoeGrid.jsx — with shallow URL routing, responsive ProductDetail,
+ * and single close button (no duplicate overlay button in 3D scene).
  */
 
 import React, {
@@ -22,6 +13,7 @@ import { Canvas } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { Leva } from "leva";
+import { useRouter } from "next/router";
 import shoes from "../../../backend/shoes.json";
 import MiniMap from "../MiniMap";
 import { DEFAULT_CONFIG, CONFIG } from "./gridConfig";
@@ -33,26 +25,64 @@ import { UnifiedControlBar } from "../GridUI";
 import Header from "../Header";
 import { TopologyBackground } from "../TopologyBackground";
 import "../HoloCardMaterial";
-import ProductDetail from "../ProductDetail"; // ← NEW
+import ProductDetail from "../ProductDetail";
+
+// ─── SLUG HELPER ──────────────────────────────────────────────────────────────
+// Converts a shoe title like "Nike Dunk Low 'Black White'" → "nike-dunk-low-black-white"
+function slugify(str) {
+    return str
+        .toLowerCase()
+        .replace(/['''"]/g, "")          // remove quotes/apostrophes
+        .replace(/[^a-z0-9]+/g, "-")     // non-alphanumeric → dash
+        .replace(/^-+|-+$/g, "");         // trim leading/trailing dashes
+}
+
+// Build a slug→shoe lookup map once at module level
+const slugMap = new Map();
+shoes.forEach((shoe) => {
+    slugMap.set(slugify(shoe.title), shoe);
+});
 
 shoes.forEach((shoe) => {
     useTexture.preload(shoe.image_url);
 });
 
 export default function ShoeGrid() {
+    const router = useRouter();
     const [zoomTarget, setZoomTarget] = useState(null);
     const [initialZoom] = useState(DEFAULT_CONFIG.zoomOut);
     const [currentZoom, setCurrentZoom] = useState(rigState.zoom);
     const controls = useGridConfig();
 
-    // ── NEW: active shoe data for the detail panel ──────────────────────────
+    // ── Active shoe for ProductDetail ──────────────────────────────────────
     const [activeShoeData, setActiveShoeData] = useState(null);
 
-    const handleOpenDetail = (shoeData) => {          // ← NEW
+    // On mount / route change, open detail if URL has a shoe slug
+    useEffect(() => {
+        const slug = router.query.shoe;
+        if (slug) {
+            const match = slugMap.get(slug);
+            if (match) {
+                setActiveShoeData(match);
+                // Find index and focus the rig
+                const idx = shoes.indexOf(match);
+                if (idx !== -1) rigState.activeId = idx;
+            }
+        } else {
+            setActiveShoeData(null);
+        }
+    }, [router.query.shoe]);
+
+    const handleOpenDetail = (shoeData) => {
+        if (shoeData) {
+            const slug = slugify(shoeData.title);
+            router.push(`/?shoe=${slug}`, undefined, { shallow: true });
+        }
         setActiveShoeData(shoeData);
     };
 
-    const handleCloseDetail = () => {                 // ← NEW
+    const handleCloseDetail = () => {
+        router.push("/", undefined, { shallow: true });
         setActiveShoeData(null);
         rigState.activeId = null;
     };
@@ -126,7 +156,12 @@ export default function ShoeGrid() {
             const exitingLayers = prev.map((layer) =>
                 layer.mode === "enter" ? { ...layer, mode: "exit", startTime: now } : layer
             );
-            const newLayer = { id: `grid-${index}-${now}`, items: collectionsData[index], mode: "enter", startTime: now };
+            const newLayer = {
+                id: `grid-${index}-${now}`,
+                items: collectionsData[index],
+                mode: "enter",
+                startTime: now,
+            };
             return [...exitingLayers, newLayer];
         });
         setActiveCollectionIdx(index);
@@ -172,16 +207,17 @@ export default function ShoeGrid() {
 
     const activeDims = calculateGridDimensions(filteredItemCount);
 
-    // Related shoes for the thumbnail strip in ProductDetail              // ← NEW
-    const relatedShoes = useMemo(() => {                                   // ← NEW
-        if (!activeShoeData) return [];                                    // ← NEW
-        return activeLayer.items                                            // ← NEW
-            .filter((s) =>                                                  // ← NEW
-                s.product_url !== activeShoeData.product_url &&            // ← NEW
-                s.primary_color === activeShoeData.primary_color           // ← NEW
-            )                                                               // ← NEW
-            .slice(0, 3);                                                   // ← NEW
-    }, [activeShoeData, activeLayer.items]);                                // ← NEW
+    const relatedShoes = useMemo(() => {
+        if (!activeShoeData) return [];
+        return activeLayer.items
+            .filter((s) =>
+                s.product_url !== activeShoeData.product_url &&
+                s.primary_color === activeShoeData.primary_color
+            )
+            .slice(0, 3);
+    }, [activeShoeData, activeLayer.items]);
+
+    const isDetailOpen = Boolean(activeShoeData);
 
     return (
         <div
@@ -210,7 +246,14 @@ export default function ShoeGrid() {
                     scale={CONFIG.bgScale}
                     lineThickness={CONFIG.bgLineThickness}
                 />
-                <fog attach="fog" args={["#f0f0f0", controls?.fogNear ?? DEFAULT_CONFIG.fogNear, controls?.fogFar ?? DEFAULT_CONFIG.fogFar]} />
+                <fog
+                    attach="fog"
+                    args={[
+                        "#f0f0f0",
+                        controls?.fogNear ?? DEFAULT_CONFIG.fogNear,
+                        controls?.fogFar ?? DEFAULT_CONFIG.fogFar,
+                    ]}
+                />
                 <Suspense fallback={null}>
                     {gridLayers.map((layer) => (
                         <GridCanvas
@@ -221,7 +264,8 @@ export default function ShoeGrid() {
                             interactive={layer.mode === "enter"}
                             filter={activeCollectionIdx === 0 ? nikeFilter : "all"}
                             colorFilter={activeCollectionIdx === 0 ? colorFilter : EMPTY_COLORS}
-                            onOpenDetail={handleOpenDetail} // ← NEW
+                            onOpenDetail={handleOpenDetail}
+                            isDetailOpen={isDetailOpen}
                         />
                     ))}
                 </Suspense>
@@ -235,8 +279,8 @@ export default function ShoeGrid() {
                 isZoomedIn={isZoomedIn}
             />
 
-            {/* ── Control bar — hidden while detail panel is open ── */}  {/* ← CHANGED */}
-            {!activeShoeData && (                                           /* ← NEW */
+            {/* Control bar — hidden while detail panel is open */}
+            {!isDetailOpen && (
                 <UnifiedControlBar
                     currentCollection={activeCollectionIdx}
                     onSwitch={handleCollectionSwitch}
@@ -248,11 +292,11 @@ export default function ShoeGrid() {
                 />
             )}
 
-            {/* ── Product Detail Panel ─────────────────────────────── */}  {/* ← NEW */}
-            <ProductDetail                                                   /* ← NEW */
-                shoe={activeShoeData}                                        /* ← NEW */
-                relatedShoes={relatedShoes}                                  /* ← NEW */
-                onClose={handleCloseDetail}                                  /* ← NEW */
+            {/* Product Detail Panel */}
+            <ProductDetail
+                shoe={activeShoeData}
+                relatedShoes={relatedShoes}
+                onClose={handleCloseDetail}
             />
         </div>
     );

@@ -23,6 +23,7 @@ export function ShoeTile({
     matchesFilter = true,
     gridHeight,
     onOpenDetail,
+    isDetailOpen, // ← NEW: hide CloseButton when detail panel is open
 }) {
     const ref = useRef();
     const imageRef = useRef();
@@ -114,7 +115,6 @@ export function ShoeTile({
             delta
         );
         // Sleep check: If filtered out and visually invisible, stop processing
-        // Check actual material opacity, not filterOpacity ref, to avoid popping
         const actualOpacity = imageRef.current?.material?.uOpacity ?? 1;
         if (actualOpacity < 0.01 && !matchesFilter) {
             ref.current.visible = false;
@@ -133,7 +133,6 @@ export function ShoeTile({
             gridHeight > 0 ? basePos.y / (gridHeight / 2) : 0;
         let targetTransitionY = 0;
         if (gridVisible) {
-            // ENTERING
             if (canTransition) {
                 targetTransitionOpacity = 1.0;
                 targetTransitionZ = 0;
@@ -145,7 +144,6 @@ export function ShoeTile({
                     normalizedY * CONFIG.enterSpreadY;
             }
         } else {
-            // EXITING
             if (canTransition) {
                 targetTransitionOpacity = 0.0;
                 targetTransitionZ = CONFIG.exitEndZ;
@@ -166,8 +164,6 @@ export function ShoeTile({
         const isPositionVisible =
             Math.abs(x) < currentCull &&
             Math.abs(y) < currentCull;
-        // OPTIMIZATION 2: Strict Visibility Culling
-        // If exiting and invisible, stop running this loop forever
         if (
             !gridVisible &&
             targetTransitionOpacity < 0.01 &&
@@ -177,7 +173,6 @@ export function ShoeTile({
             isSleep.current = true;
             return;
         }
-        // Standard view culling
         if (
             !isPositionVisible &&
             !(!gridVisible && canTransition)
@@ -185,7 +180,6 @@ export function ShoeTile({
             ref.current.visible = false;
             return;
         }
-        // If opacity is effectively 0, hide mesh to save GPU rasterization
         if (
             imageRef.current?.material.uOpacity < 0.01 &&
             targetTransitionOpacity < 0.01
@@ -210,7 +204,6 @@ export function ShoeTile({
         const dist = Math.sqrt(distSq);
         const targetCurveZ =
             -distSq * CONFIG.curvatureStrength * smoothRatio;
-        // Optimization: Skip complex rotation math if fading out
         let rotX = 0,
             rotY = 0;
         if (targetTransitionOpacity > 0.1) {
@@ -246,7 +239,6 @@ export function ShoeTile({
                 interactionOpacity = CONFIG.dimOpacity;
                 targetTextOpacity = 0;
                 targetFocusZ = -0.5;
-                // Track that this item was dimmed
                 wasDimmedByFocus.current = true;
             }
         } else {
@@ -317,12 +309,10 @@ export function ShoeTile({
             0
         );
         if (imageRef.current) {
-            // Update shader uniforms
             imageRef.current.material.uTime =
                 state.clock.elapsedTime;
-            // Smoothly animate active state for shader effects
             const isActive = rigState.activeId === index;
-            const activeDamp = isActive ? 0.6 : 0.15; // Slow open, fast close
+            const activeDamp = isActive ? 0.6 : 0.15;
             easing.damp(
                 imageRef.current.material,
                 "uActive",
@@ -330,19 +320,13 @@ export function ShoeTile({
                 activeDamp,
                 delta
             );
-            // Animate opacity via shader uniform
-            // Use faster damp for filter transitions and focus recovery, slower for grid enter/exit
             let opacityDamp;
             const isFilterTransition = !matchesFilter || filterOpacity.current < 0.99;
-            // Focus recovery: item was dimmed and is now recovering
             const isFocusRecovery = !isFocusMode && wasDimmedByFocus.current;
             if (isFilterTransition && gridVisible) {
-                // Filtering in or out - use filter damp for faster fade
                 opacityDamp = CONFIG.filterOpacityDamp;
             } else if (isFocusRecovery && gridVisible) {
-                // Recovering from dimmed state after deselection - use faster damp
                 opacityDamp = CONFIG.filterOpacityDamp;
-                // Reset flag once opacity is recovered
                 if (imageRef.current.material.uOpacity > 0.95) {
                     wasDimmedByFocus.current = false;
                 }
@@ -359,7 +343,6 @@ export function ShoeTile({
                 delta
             );
         }
-        // Only update text opacity if text is actually rendered
         if (gridVisible) {
             const textTarget =
                 targetTransitionOpacity < 0.8
@@ -381,7 +364,6 @@ export function ShoeTile({
                     0.1,
                     delta
                 );
-            // Breathing animation for text when active
             const isActiveItem = rigState.activeId === index;
             const targetBreath = isActiveItem
                 ? 1 +
@@ -394,7 +376,6 @@ export function ShoeTile({
                 0.1,
                 delta
             );
-            // Apply breathing scale to text
             if (titleRef.current) {
                 titleRef.current.scale.setScalar(
                     breathScale.current
@@ -429,8 +410,10 @@ export function ShoeTile({
         rigState.activeId = index;
         onOpenDetail?.(data);
     };
+
     const textY = -(imageDims.height / 2) - 0.25;
     const isActive = rigState.activeId === index;
+
     return (
         <group ref={ref}>
             <mesh
@@ -455,8 +438,6 @@ export function ShoeTile({
                     uTexture={texture}
                 />
             </mesh>
-            {/* OPTIMIZATION 3: CONDITIONAL TEXT RENDERING */}
-            {/* Do NOT render text if the grid is exiting. Saves massive CPU overhead. */}
             {gridVisible && (
                 <>
                     <Text
@@ -486,17 +467,21 @@ export function ShoeTile({
                     )}
                 </>
             )}
-            <CloseButton
-                isActive={isActive}
-                position={[
-                    imageDims.width / 2 - 0.15,
-                    imageDims.height / 2 - 0.15,
-                    0.02,
-                ]}
-                onClose={() => {
-                    rigState.activeId = null;
-                }}
-            />
+            {/* Only show CloseButton when detail panel is NOT open */}
+            {!isDetailOpen && (
+                <CloseButton
+                    isActive={isActive}
+                    position={[
+                        imageDims.width / 2 - 0.15,
+                        imageDims.height / 2 - 0.15,
+                        0.02,
+                    ]}
+                    onClose={() => {
+                        rigState.activeId = null;
+                        onOpenDetail?.(null);
+                    }}
+                />
+            )}
         </group>
     );
 }
